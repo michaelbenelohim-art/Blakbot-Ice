@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BlakBot Ice — Neon Air Hockey</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      body {
+        background-color: #000;
+        color: #e9f5ff;
+        font-family: sans-serif;
+      }
+      .font-tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+      .btn { cursor: pointer; border: 2px solid #1a1a1a; background: #0d0d0f; padding: 18px 22px; border-radius: 16px; font-weight: 800; letter-spacing: .4px; font-size: 1.2rem; box-shadow: 0 0 20px rgba(24,255,98,.25) inset, 0 0 14px rgba(53,182,255,.20); transition: transform .08s ease, box-shadow .2s ease, border-color .2s ease; color: #e9f5ff; }
+      .btn:hover { transform: translateY(-2px); box-shadow: 0 0 28px rgba(24,255,98,.4) inset, 0 0 18px rgba(53,182,255,.35); }
+      .btn:active { transform: translateY(0); }
+      .btn.active-difficulty { border-color: #35b6ff; box-shadow: 0 0 28px rgba(53,182,255,.6) inset, 0 0 18px rgba(53,182,255,.5); }
+      input[type=range] { -webkit-appearance: none; background: transparent; width: 100%;}
+      input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 16px; width: 16px; border-radius: 99px; background: #35b6ff; cursor: pointer; margin-top: -4px; box-shadow: 0 0 10px #35b6ff;}
+      input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 8px; cursor: pointer; background: #1a1a1a; border-radius: 99px; }
+    </style>
+  </head>
+  <body>
+    <noscript>You need to enable JavaScript to run this app.</noscript>
+    <div id="root"></div>
+
+    <!-- Dependencies -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.js"></script>
+
+    <!-- React Application -->
+    <script type="text/babel">
+      // --- CONSTANTS ---
+      const CANVAS_WIDTH = 1100;
+      const CANVAS_HEIGHT = 560;
+      const MAX_SCORE = 7;
+      const FRICTION = 0.99;
+      const GOAL_HEIGHT = 200;
+      const BORDER_WIDTH = 20;
+
+      const INITIAL_PUCK_STATE = {
+        x: CANVAS_WIDTH / 2,
+        y: CANVAS_HEIGHT / 2,
+        r: 14,
+        vx: 0,
+        vy: 0,
+      };
+
+      const INITIAL_PLAYER_PADDLE_STATE = {
+        x: CANVAS_WIDTH - 80,
+        y: CANVAS_HEIGHT / 2,
+        w: 100,
+        h: 100,
+      };
+
+      const INITIAL_OPPONENT_PADDLE_STATE = {
+        x: 80,
+        y: CANVAS_HEIGHT / 2,
+        w: 50,
+        h: 50,
+      };
+
+      const DIFFICULTY_SETTINGS = {
+        'Easy': { speed: 4 },
+        'Medium': { speed: 7 },
+        'Hard': { speed: 11 },
+      };
+
+
+      // --- HELPER COMPONENTS ---
+
+      const Header = () => (
+        <header className="text-center">
+          <h1 className="m-0 tracking-[1px] font-black text-5xl text-[#e9f5ff] [text-shadow:0_0_20px_#35b6ff,0_0_40px_#18ff62,0_0_60px_#ff2a2a]">
+            BlakBot Ice
+          </h1>
+          <div className="mt-[6px] mb-5 text-xl text-[#35b6ff] tracking-[3px] [text-shadow:0_0_14px_#35b6ff]">
+            Neon Air Hockey
+          </div>
+        </header>
+      );
+
+      const Toolbar = ({ onStart, onPause, isSoundOn, onToggleSound, onReset, onToggleSettings, leftScore, rightScore, isPaused, playUiClick }) => (
+        <div className="flex flex-col md:flex-row gap-4 md:gap-2.5 items-center justify-center flex-wrap my-2.5">
+          <button onClick={() => { playUiClick(); onStart(); }} className="btn w-[90%] md:w-auto">▶️ Start</button>
+          <button onClick={() => { playUiClick(); onPause(); }} className="btn w-[90%] md:w-auto">{isPaused ? '▶️ Resume' : '⏸️ Pause'}</button>
+          <button onClick={() => { playUiClick(); onToggleSound(); }} className="btn w-[90%] md:w-auto">🎵 Sound: {isSoundOn ? 'On' : 'Off'}</button>
+          <button onClick={() => { playUiClick(); onReset(); }} className="btn w-[90%] md:w-auto">🔁 Reset</button>
+          <button onClick={() => { playUiClick(); onToggleSettings(); }} className="btn w-[90%] md:w-auto">⚙️ Settings</button>
+          <div className="flex gap-2.5 items-center px-4 py-3 rounded-2xl bg-gradient-to-b from-white/5 to-transparent border-2 border-[#1c1c1f] shadow-[0_0_24px_rgba(53,182,255,0.25)_inset] font-black text-2xl md:text-[1.4rem] font-tabular-nums">
+            <span className="text-[#ff2a2a] [text-shadow:0_0_12px_rgba(255,42,42,0.75)]">{leftScore}</span>
+            <span>:</span>
+            <span className="text-[#18ff62] [text-shadow:0_0_12px_rgba(24,255,98,0.75)]">{rightScore}</span>
+          </div>
+        </div>
+      );
+
+      const SettingsPanel = ({ isOpen, onClose, difficulty, setDifficulty, playerSensitivity, setPlayerSensitivity, playerPaddleSize, setPlayerPaddleSize, playUiClick }) => {
+        if (!isOpen) return null;
+        const handleClose = () => {
+          playUiClick();
+          onClose();
+        }
+        
+        const difficultyButton = (level) => (
+          <button
+            onClick={() => { playUiClick(); setDifficulty(level); }}
+            className={`btn flex-1 !py-3 !text-lg ${difficulty === level ? 'active-difficulty' : ''}`}
+          >
+            {level}
+          </button>
+        );
+
+        return (
+          <div className="fixed inset-0 bg-black/60 z-40" onClick={handleClose}>
+            <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#0b0b0f] p-5 border-2 border-[#35b6ff] rounded-xl text-[#e9f5ff] shadow-[0_0_20px_#35b6ff] w-[90%] max-w-sm z-50" onClick={e => e.stopPropagation()}>
+              <h3 className="text-xl font-bold mb-4 text-center">Settings</h3>
+              
+              <label className="block my-2 text-left">Difficulty</label>
+              <div className="flex justify-between gap-2">
+                {difficultyButton('Easy')}
+                {difficultyButton('Medium')}
+                {difficultyButton('Hard')}
+              </div>
+
+              <label htmlFor="sensitivityRange" className="block my-2 text-left mt-4">Player Sensitivity</label>
+              <input type="range" id="sensitivityRange" min="0.05" max="0.5" step="0.01" value={playerSensitivity} onChange={e => setPlayerSensitivity(parseFloat(e.target.value))} />
+              
+              <label htmlFor="paddleSizeRange" className="block my-2 text-left">Player Paddle Size</label>
+              <input type="range" id="paddleSizeRange" min="40" max="160" step="10" value={playerPaddleSize} onChange={e => setPlayerPaddleSize(parseInt(e.target.value))} />
+              
+              <button onClick={handleClose} className="btn mt-6 w-full">Close</button>
+            </div>
+          </div>
+        );
+      };
+
+      const Toast = ({ message, show }) => (
+        <div className={`fixed left-1/2 top-4 -translate-x-1/2 bg-black/90 border border-[#1b1b1e] rounded-xl px-4 py-2.5 shadow-[0_12px_30px_rgba(0,0,0,0.5)] pointer-events-none text-3xl text-center transition-opacity duration-200 z-50 ${show ? 'opacity-100' : 'opacity-0'}`}>
+          {message}
+        </div>
+      );
+
+      // --- MAIN APP COMPONENT ---
+
+      function App() {
+        const { useState, useRef, useEffect, useCallback } = React;
+
+        const canvasRef = useRef(null);
+        const animationFrameId = useRef(null);
+        const lastTap = useRef(0);
+        const mousePos = useRef({ x: CANVAS_WIDTH - 80, y: CANVAS_HEIGHT / 2 });
+
+        // Game state
+        const [leftScore, setLeftScore] = useState(0);
+        const [rightScore, setRightScore] = useState(0);
+        const [isPaused, setIsPaused] = useState(true);
+
+        // Settings state
+        const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+        const [difficulty, setDifficulty] = useState('Medium');
+        const [playerSensitivity, setPlayerSensitivity] = useState(0.1);
+        const [playerPaddleSize, setPlayerPaddleSize] = useState(100);
+
+        // UI state
+        const [toast, setToast] = useState({ message: '', show: false });
+        const [isSoundOn, setIsSoundOn] = useState(true);
+
+        // Game object refs
+        const puckRef = useRef({ ...INITIAL_PUCK_STATE });
+        const playerRef = useRef({ ...INITIAL_PLAYER_PADDLE_STATE, w: playerPaddleSize, h: playerPaddleSize });
+        const opponentRef = useRef({ ...INITIAL_OPPONENT_PADDLE_STATE });
+        const particlesRef = useRef([]);
+        const soundsRef = useRef(null);
+
+        useEffect(() => {
+          playerRef.current.w = playerPaddleSize;
+          playerRef.current.h = playerPaddleSize;
+        }, [playerPaddleSize]);
+
+        const showToast = useCallback((message) => {
+          setToast({ message, show: true });
+          setTimeout(() => setToast(prev => ({ ...prev, show: false })), 900);
+        }, []);
+        
+        const resetRound = useCallback(() => {
+          puckRef.current = { ...INITIAL_PUCK_STATE };
+          playerRef.current.x = CANVAS_WIDTH - 80;
+          playerRef.current.y = CANVAS_HEIGHT / 2;
+          opponentRef.current.x = 80;
+          opponentRef.current.y = CANVAS_HEIGHT / 2;
+          mousePos.current = { x: CANVAS_WIDTH - 80, y: CANVAS_HEIGHT / 2 };
+          particlesRef.current = [];
+        }, []);
+
+        const handleScoreUpdate = useCallback((scorer) => {
+          if (isSoundOn) soundsRef.current?.goal.triggerAttackRelease(['C5', 'G5'], '8n');
+          let newLeftScore = leftScore;
+          let newRightScore = rightScore;
+
+          if (scorer === 'left') {
+            newLeftScore++;
+            setLeftScore(newLeftScore);
+          } else {
+            newRightScore++;
+            setRightScore(newRightScore);
+          }
+
+          resetRound();
+
+          if (newLeftScore >= MAX_SCORE || newRightScore >= MAX_SCORE) {
+            setIsPaused(true);
+            showToast(newLeftScore > newRightScore ? "You Win!" : "Opponent Wins!");
+          }
+        }, [leftScore, rightScore, resetRound, showToast, isSoundOn]);
+
+        const createParticles = useCallback((x, y, color, count = 15) => {
+          const newParticles = [];
+          for (let i = 0; i < count; i++) {
+              newParticles.push({
+                  x,
+                  y,
+                  vx: (Math.random() - 0.5) * 5,
+                  vy: (Math.random() - 0.5) * 5,
+                  radius: Math.random() * 2.5 + 1,
+                  lifespan: 50, // 50 frames
+                  color,
+              });
+          }
+          particlesRef.current.push(...newParticles);
+        }, []);
+
+        const gameLoop = useCallback(() => {
+          const canvas = canvasRef.current;
+          const ctx = canvas?.getContext('2d');
+          if (!ctx || !canvas) return;
+
+          const puck = puckRef.current;
+          const player = playerRef.current;
+          const opponent = opponentRef.current;
+
+          // Update logic
+          if (!isPaused) {
+            // Move player paddle smoothly
+            player.x += (mousePos.current.x - player.x) * playerSensitivity;
+            player.y += (mousePos.current.y - player.y) * playerSensitivity;
+
+            // Move puck
+            puck.x += puck.vx;
+            puck.y += puck.vy;
+            puck.vx *= FRICTION;
+            puck.vy *= FRICTION;
+
+            // Update particles
+            particlesRef.current = particlesRef.current.filter(p => p.lifespan > 0);
+            particlesRef.current.forEach(p => {
+              p.x += p.vx;
+              p.y += p.vy;
+              p.lifespan--;
+            });
+
+            // Goal logic
+            const isWithinGoalY = puck.y > CANVAS_HEIGHT / 2 - GOAL_HEIGHT / 2 && puck.y < CANVAS_HEIGHT / 2 + GOAL_HEIGHT / 2;
+            const wallColor = "rgba(53,182,255,0.8)";
+            
+            if (puck.x - puck.r <= BORDER_WIDTH && isWithinGoalY) { handleScoreUpdate('right'); return; }
+            if (puck.x + puck.r >= CANVAS_WIDTH - BORDER_WIDTH && isWithinGoalY) { handleScoreUpdate('left'); return; }
+
+            // Wall collisions
+            if (puck.y - puck.r < BORDER_WIDTH) { puck.vy *= -1; puck.y = BORDER_WIDTH + puck.r; createParticles(puck.x, BORDER_WIDTH, wallColor); if (isSoundOn) soundsRef.current?.wallHit.triggerAttackRelease('C3', '32n'); }
+            if (puck.y + puck.r > CANVAS_HEIGHT - BORDER_WIDTH) { puck.vy *= -1; puck.y = CANVAS_HEIGHT - BORDER_WIDTH - puck.r; createParticles(puck.x, CANVAS_HEIGHT - BORDER_WIDTH, wallColor); if (isSoundOn) soundsRef.current?.wallHit.triggerAttackRelease('C3', '32n'); }
+            if (puck.x - puck.r < BORDER_WIDTH) { if(!isWithinGoalY) { puck.vx *= -1; puck.x = BORDER_WIDTH + puck.r; createParticles(BORDER_WIDTH, puck.y, wallColor); if (isSoundOn) soundsRef.current?.wallHit.triggerAttackRelease('C3', '32n');} }
+            if (puck.x + puck.r > CANVAS_WIDTH - BORDER_WIDTH) { if(!isWithinGoalY) { puck.vx *= -1; puck.x = CANVAS_WIDTH - BORDER_WIDTH - puck.r; createParticles(CANVAS_WIDTH - BORDER_WIDTH, puck.y, wallColor); if (isSoundOn) soundsRef.current?.wallHit.triggerAttackRelease('C3', '32n');} }
+
+            // --- Difficulty Logic ---
+            const baseOpponentSpeed = DIFFICULTY_SETTINGS[difficulty].speed;
+            let effectiveOpponentSpeed = baseOpponentSpeed;
+            const scoreDifference = leftScore - rightScore; // Player - Opponent
+            if (scoreDifference < -2) { // Player is losing
+              effectiveOpponentSpeed = Math.max(1, baseOpponentSpeed * 0.8);
+            } else if (scoreDifference > 2) { // Player is winning
+              effectiveOpponentSpeed = Math.min(15, baseOpponentSpeed * 1.25);
+            }
+
+            // Opponent AI
+            const dx = puck.x - opponent.x;
+            const dy = puck.y - opponent.y;
+            if (dx !== 0) opponent.x += Math.sign(dx) * Math.min(Math.abs(dx), effectiveOpponentSpeed);
+            if (dy !== 0) opponent.y += Math.sign(dy) * Math.min(Math.abs(dy), effectiveOpponentSpeed);
+            
+            // Collision with paddles
+            const collide = (pad, color) => {
+              const dx = puck.x - pad.x;
+              const dy = puck.y - pad.y;
+              const dist = Math.hypot(dx, dy);
+              const minDist = puck.r + pad.w / 2;
+              if (dist < minDist) {
+                if (isSoundOn) soundsRef.current?.paddleHit.triggerAttackRelease('E4', '32n');
+                const angle = Math.atan2(dy, dx);
+                const speed = Math.hypot(puck.vx, puck.vy) + 1.5;
+                puck.vx = Math.cos(angle) * speed;
+                puck.vy = Math.sin(angle) * speed;
+                puck.x = pad.x + Math.cos(angle) * minDist;
+                puck.y = pad.y + Math.sin(angle) * minDist;
+                createParticles(puck.x, puck.y, color, 20);
+              }
+            };
+            collide(player, "#35b6ff");
+            collide(opponent, "#18ff62");
+          }
+
+          // Draw logic
+          ctx.fillStyle = "#030303";
+          ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+          ctx.shadowBlur = 0;
+
+          // Border
+          ctx.strokeStyle = "rgba(53,182,255,0.6)";
+          ctx.lineWidth = 6;
+          ctx.strokeRect(BORDER_WIDTH, BORDER_WIDTH, CANVAS_WIDTH - BORDER_WIDTH * 2, CANVAS_HEIGHT - BORDER_WIDTH * 2);
+
+          // Goals
+          ctx.fillStyle = "rgba(53,182,255,0.15)";
+          ctx.fillRect(0, CANVAS_HEIGHT/2 - GOAL_HEIGHT/2, BORDER_WIDTH, GOAL_HEIGHT);
+          ctx.fillRect(CANVAS_WIDTH - BORDER_WIDTH, CANVAS_HEIGHT/2 - GOAL_HEIGHT/2, BORDER_WIDTH, GOAL_HEIGHT);
+
+          // Center Text
+          ctx.font = 'bold 60px system-ui, -apple-system, sans-serif';
+          ctx.fillStyle = '#35b6ff';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.shadowColor = '#35b6ff';
+          ctx.shadowBlur = 20;
+          ctx.fillText('BlakBot Ice', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+          ctx.shadowBlur = 0;
+
+          // Draw particles
+          particlesRef.current.forEach(p => {
+              ctx.globalAlpha = p.lifespan / 50;
+              ctx.fillStyle = p.color;
+              ctx.shadowBlur = 8;
+              ctx.shadowColor = p.color;
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+              ctx.fill();
+          });
+          ctx.globalAlpha = 1.0;
+          ctx.shadowBlur = 0;
+
+          // Opponent Paddle (Green)
+          ctx.fillStyle = "#18ff62"; ctx.shadowColor = '#18ff62'; ctx.shadowBlur = 25;
+          ctx.beginPath(); ctx.arc(opponent.x, opponent.y, opponent.w / 2, 0, Math.PI * 2); ctx.fill();
+
+          // Player Paddle (Blue)
+          ctx.fillStyle = "#35b6ff"; ctx.shadowColor = '#35b6ff'; ctx.shadowBlur = 25;
+          ctx.beginPath(); ctx.arc(player.x, player.y, player.w / 2, 0, Math.PI * 2); ctx.fill();
+
+          // Puck
+          ctx.fillStyle = "#e9f5ff"; ctx.shadowColor = '#e9f5ff'; ctx.shadowBlur = 20;
+          ctx.beginPath(); ctx.arc(puck.x, puck.y, puck.r, 0, Math.PI * 2); ctx.fill();
+
+          animationFrameId.current = requestAnimationFrame(gameLoop);
+        }, [isPaused, handleScoreUpdate, playerSensitivity, createParticles, leftScore, rightScore, isSoundOn, difficulty]);
+
+        useEffect(() => {
+          animationFrameId.current = requestAnimationFrame(gameLoop);
+          return () => { if (animationFrameId.current) cancelAnimationFrame(animationFrameId.current); };
+        }, [gameLoop]);
+
+        const handlePowerShot = useCallback(() => {
+          if (isPaused) return;
+          if (isSoundOn) {
+            const synth = soundsRef.current?.powerShot;
+            if (synth) { synth.triggerAttackRelease("A4", "8n"); synth.frequency.rampTo("E5", 0.1); }
+          }
+          const puck = puckRef.current;
+          puck.vx *= 2;
+          puck.vy *= 2;
+          showToast('Power Shot!');
+        }, [isPaused, showToast, isSoundOn]);
+
+        useEffect(() => {
+          const canvas = canvasRef.current;
+          if (!canvas) return;
+
+          const updateMousePos = (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            const x = (clientX - rect.left) * (CANVAS_WIDTH / canvas.clientWidth);
+            const y = (clientY - rect.top) * (CANVAS_HEIGHT / canvas.clientHeight);
+            mousePos.current = { x, y };
+          };
+
+          const handleMouseMove = (e) => { if(!isPaused) updateMousePos(e); };
+          const handleTouchMove = (e) => { if(!isPaused) { e.preventDefault(); updateMousePos(e); } };
+          const handleDoubleClick = () => handlePowerShot();
+          const handleTouchEnd = () => {
+            const now = Date.now();
+            if (now - lastTap.current < 300) handlePowerShot();
+            lastTap.current = now;
+          };
+
+          canvas.addEventListener('mousemove', handleMouseMove);
+          canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
+          canvas.addEventListener('dblclick', handleDoubleClick);
+          canvas.addEventListener('touchend', handleTouchEnd);
+
+          return () => {
+            canvas.removeEventListener('mousemove', handleMouseMove);
+            canvas.removeEventListener('touchmove', handleTouchMove);
+            canvas.removeEventListener('dblclick', handleDoubleClick);
+            canvas.removeEventListener('touchend', handleTouchEnd);
+          };
+        }, [isPaused, handlePowerShot]);
+        
+        const initializeSounds = useCallback(() => {
+          if (soundsRef.current) return;
+          const volume = -12;
+          soundsRef.current = {
+            wallHit: new Tone.MembraneSynth({ pitchDecay: 0.01, octaves: 2, envelope: { attack: 0.001, decay: 0.2, sustain: 0 } }).toDestination(),
+            paddleHit: new Tone.MetalSynth({ frequency: 200, envelope: { attack: 0.001, decay: 0.1, release: 0.01 }, harmonicity: 5.1, modulationIndex: 32, resonance: 4000, octaves: 1.5 }).toDestination(),
+            goal: new Tone.PolySynth(Tone.Synth).toDestination(),
+            powerShot: new Tone.Synth({ oscillator: { type: 'sawtooth' }, envelope: { attack: 0.01, decay: 0.3, sustain: 0.1, release: 0.2 } }).toDestination(),
+            uiClick: new Tone.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.001, decay: 0.1, sustain: 0, release: 0.01 } }).toDestination(),
+          };
+          soundsRef.current.wallHit.volume.value = volume;
+          soundsRef.current.paddleHit.volume.value = volume;
+          soundsRef.current.goal.volume.value = volume - 5;
+          soundsRef.current.powerShot.volume.value = volume;
+          soundsRef.current.uiClick.volume.value = volume + 5;
+        }, []);
+
+        const countdownAndStart = () => {
+          let count = 3;
+          const interval = setInterval(() => {
+            if (count > 0) {
+              showToast(String(count));
+              count--;
+            } else {
+              clearInterval(interval);
+              showToast("GO!");
+              setIsPaused(false);
+            }
+          }, 1000);
+        };
+        
+        const handleStart = async () => {
+          if (typeof Tone !== 'undefined' && Tone.context.state !== 'running') {
+            await Tone.start();
+          }
+          initializeSounds();
+          if (leftScore >= MAX_SCORE || rightScore >= MAX_SCORE) {
+            handleReset();
+          }
+          resetRound();
+          countdownAndStart();
+        };
+
+        const handleReset = () => {
+          setIsPaused(true);
+          setLeftScore(0);
+          setRightScore(0);
+          resetRound();
+        }
+
+        const handleToggleSound = useCallback(() => {
+          setIsSoundOn(s => {
+            const newSoundState = !s;
+            if (typeof Tone !== 'undefined') Tone.Destination.mute = !newSoundState;
+            return newSoundState;
+          });
+        }, []);
+
+        const playUiClick = useCallback(() => {
+          if (!isSoundOn || !soundsRef.current?.uiClick) return;
+          soundsRef.current.uiClick.triggerAttackRelease('G5', '32n');
+        }, [isSoundOn]);
+
+        return (
+          <div className="max-w-6xl mx-auto my-6 p-4 text-center">
+            
+            <Header />
+            <Toolbar
+              onStart={handleStart}
+              onPause={() => setIsPaused(p => !p)}
+              isSoundOn={isSoundOn}
+              onToggleSound={handleToggleSound}
+              onReset={handleReset}
+              onToggleSettings={() => setIsSettingsOpen(o => !o)}
+              leftScore={leftScore}
+              rightScore={rightScore}
+              isPaused={isPaused}
+              playUiClick={playUiClick}
+            />
+
+            <canvas
+              ref={canvasRef}
+              width={CANVAS_WIDTH}
+              height={CANVAS_HEIGHT}
+              className="w-full h-auto block rounded-2xl bg-[#030303] shadow-[0_10px_50px_rgba(0,0,0,0.6),0_0_40px_rgba(24,255,98,0.06)_inset] mt-5"
+            ></canvas>
+
+            <div className="opacity-90 mt-3 text-base">
+              Control your paddle with your mouse or finger. Double-tap for a power shot. Adjust settings in ⚙️.
+            </div>
+            
+            <SettingsPanel 
+              isOpen={isSettingsOpen}
+              onClose={() => setIsSettingsOpen(false)}
+              difficulty={difficulty}
+              setDifficulty={setDifficulty}
+              playerSensitivity={playerSensitivity}
+              setPlayerSensitivity={setPlayerSensitivity}
+              playerPaddleSize={playerPaddleSize}
+              setPlayerPaddleSize={setPlayerPaddleSize}
+              playUiClick={playUiClick}
+            />
+            <Toast message={toast.message} show={toast.show} />
+          </div>
+        );
+      }
+
+      const rootElement = document.getElementById('root');
+      const root = ReactDOM.createRoot(rootElement);
+      root.render(
+        <React.StrictMode>
+          <App />
+        </React.StrictMode>
+      );
+    </script>
+  </body>
+</html>

@@ -1,0 +1,5 @@
+{
+  "name": "BlakBot Ice — Neon Air Hockey",
+  "description": "A futuristic neon-themed air hockey game built with React and TypeScript. Control your paddle with your mouse or finger and challenge the AI opponent. Features power shots, adjustable settings, and a sleek, glowing interface.",
+  "requestFramePermissions": []
+}
